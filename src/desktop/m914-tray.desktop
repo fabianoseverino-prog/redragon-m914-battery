@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Redragon M914-RGB Battery
+Comment=Monitor de bateria do mouse Redragon M914-RGB
+Exec=/usr/bin/m914-tray
+Icon=battery-full
+Terminal=false
+Categories=Utility;HardwareSettings;
+X-GNOME-Autostart-enabled=true

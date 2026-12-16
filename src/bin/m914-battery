@@ -1,0 +1,28 @@
+#!/usr/bin/env python3
+import fcntl, glob, os, select, time
+IOCTL = 0xC0004806 | (17 << 16)
+REQ = bytearray([0x08, 0x04] + [0] * 14 + [0x49])
+for p in sorted(glob.glob("/sys/class/hidraw/hidraw*")):
+    try:
+        txt = open(os.path.join(p, "device", "uevent")).read()
+    except OSError:
+        continue
+    if "000025A7:0000FA7C" not in txt.upper():
+        continue
+    fd = None
+    try:
+        fd = os.open("/dev/" + os.path.basename(p), os.O_RDWR | os.O_NONBLOCK)
+        fcntl.ioctl(fd, IOCTL, bytearray(REQ))
+        time.sleep(0.15)
+        if select.select([fd], [], [], 0.4)[0]:
+            d = os.read(fd, 64)
+            if len(d) >= 8 and d[0] == 9 and d[1] == 4 and d[2] == 0:
+                m = "Carregando" if d[7] == 1 else "Sem fio"
+                print("Redragon M914-RGB:", str(d[6]) + "%", "(" + m + ")")
+                raise SystemExit(0)
+    except OSError:
+        pass
+    finally:
+        if fd is not None:
+            os.close(fd)
+print("Redragon M914-RGB: offline ou em standby")

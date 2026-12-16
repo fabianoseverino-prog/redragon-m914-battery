@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+import fcntl
+import glob
+import os
+import select
+import subprocess
+import time
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("AyatanaAppIndicator3", "0.1")
+from gi.repository import AyatanaAppIndicator3, GLib, Gtk
+
+IOCTL = 0xC0004806 | (17 << 16)
+REQ = bytearray([0x08, 0x04] + [0] * 14 + [0x49])
+LOW_THRESHOLD = 20
+INTERVAL_SEC = 60
+
+
+def read_mouse_battery():
+    for p in sorted(glob.glob("/sys/class/hidraw/hidraw*")):
+        try:
+            txt = open(os.path.join(p, "device", "uevent")).read()
+        except OSError:
+            continue
+        if "000025A7:0000FA7C" not in txt.upper():
+            continue
+        fd = None
+        try:
+            fd = os.open("/dev/" + os.path.basename(p), os.O_RDWR | os.O_NONBLOCK)
+            fcntl.ioctl(fd, IOCTL, bytearray(REQ))
+            time.sleep(0.15)
+            if select.select([fd], [], [], 0.4)[0]:
+                d = os.read(fd, 64)
+                if len(d) >= 8 and d[0] == 9 and d[1] == 4 and d[2] == 0:
+                    return int(d[6]), bool(d[7] == 1)
+        except OSError:
+            pass
+        finally:
+            if fd is not None:
+                os.close(fd)
+    return None, False
+
+
+class M914TrayApp:
+    def __init__(self):
+        self.notified_low = False
+        self.indicator = AyatanaAppIndicator3.Indicator.new(
+            "redragon-m914-battery",
+            "battery-full",
+            AyatanaAppIndicator3.IndicatorCategory.HARDWARE,
+        )
+        self.indicator.set_status(AyatanaAppIndicator3.IndicatorStatus.ACTIVE)
+        self.indicator.set_label("--", "100%")
+
+        menu = Gtk.Menu()
+        self.status_item = Gtk.MenuItem(label="Redragon M914-RGB: verificando...")
+        self.status_item.set_sensitive(False)
+        menu.append(self.status_item)
+
+        menu.append(Gtk.SeparatorMenuItem())
+
+        refresh_item = Gtk.MenuItem(label="Atualizar agora")
+        refresh_item.connect("activate", self.on_refresh)
+        menu.append(refresh_item)
+
+        quit_item = Gtk.MenuItem(label="Sair")
+        quit_item.connect("activate", self.on_quit)
+        menu.append(quit_item)
+
+        menu.show_all()
+        self.indicator.set_menu(menu)
+
+        self.refresh()
+        GLib.timeout_add_seconds(INTERVAL_SEC, self.on_timer)
+
+    def update_icon(self, pct, charging):
+        if pct is None:
+            self.indicator.set_icon_full("battery-missing", "Standby")
+            self.indicator.set_label("—", "100%")
+            self.status_item.set_label("Redragon M914-RGB: offline ou standby")
+            return
+
+        state_txt = "Carregando" if charging else "Sem fio"
+        suffix = " ⚡" if charging else ""
+        self.indicator.set_label(str(pct) + "%" + suffix, "100% ⚡")
+        self.status_item.set_label("Redragon M914-RGB: " + str(pct) + "% (" + state_txt + ")")
+
+        if charging:
+            icon_name = "battery-full-charging"
+            self.notified_low = False
+        elif pct >= 80:
+            icon_name = "battery-full"
+        elif pct >= 40:
+            icon_name = "battery-good"
+        elif pct >= 15:
+            icon_name = "battery-low"
+        else:
+            icon_name = "battery-caution"
+
+        self.indicator.set_icon_full(icon_name, state_txt)
+
+        if not charging and pct <= LOW_THRESHOLD and not self.notified_low:
+            self.notified_low = True
+            subprocess.Popen([
+                "notify-send",
+                "-u", "normal",
+                "Bateria baixa: Redragon M914-RGB",
+                "Carga atual em " + str(pct) + "%.",
+            ])
+
+    def refresh(self):
+        pct, charging = read_mouse_battery()
+        self.update_icon(pct, charging)
+
+    def on_refresh(self, _item):
+        self.refresh()
+
+    def on_timer(self):
+        self.refresh()
+        return True
+
+    def on_quit(self, _item):
+        Gtk.main_quit()
+
+
+def main():
+    M914TrayApp()
+    Gtk.main()
+
+
+if __name__ == "__main__":
+    main()

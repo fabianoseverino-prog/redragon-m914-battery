@@ -1,0 +1,10 @@
+Package: redragon-m914-battery
+Version: 1.0.0
+Section: utils
+Priority: optional
+Architecture: all
+Depends: python3, python3-gi, gir1.2-gtk-3.0, gir1.2-ayatanaappindicator3-0.1, libnotify-bin
+Maintainer: Fabiano Severino <fabianoseverino@gmail.com>
+Description: Monitor de bateria para mouse Redragon M914-RGB
+ Utilitario de linha de comando e icone de bandeja GTK3 para
+ monitorar a carga e o carregamento do mouse Redragon M914-RGB.
